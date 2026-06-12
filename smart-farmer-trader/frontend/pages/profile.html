@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Profile – SmartFarm</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+
+<nav class="navbar">
+  <a href="#" class="navbar-brand" id="nav-home">
+    <span class="logo-icon">🌾</span> SmartFarm
+  </a>
+  <ul class="navbar-links">
+    <li><a href="#" id="dashboard-link">📊 Dashboard</a></li>
+    <li><a href="/pages/chat.html">💬 Messages</a></li>
+    <li><a href="/pages/profile.html" class="active">👤 Profile</a></li>
+  </ul>
+  <div class="navbar-user">
+    <span id="nav-user-name"></span>
+    <span id="nav-role-badge" class="role-badge"></span>
+    <button class="btn btn-outline btn-sm" onclick="logout()">Logout</button>
+  </div>
+</nav>
+
+<div class="page-container">
+  <div class="page-header">
+    <h1 class="page-title">👤 My Profile</h1>
+    <p class="page-subtitle">Manage your account and contact details</p>
+  </div>
+
+  <div class="glass-card profile-card">
+    <div class="profile-avatar" id="profile-avatar">?</div>
+
+    <div id="alert-box"></div>
+
+    <div style="text-align:center;margin-bottom:2rem">
+      <div style="font-size:1.4rem;font-weight:700" id="profile-name">--</div>
+      <div style="margin-top:4px" id="profile-role-badge"></div>
+      <div style="color:var(--text-muted);font-size:0.85rem;margin-top:8px" id="profile-email">--</div>
+      <div style="color:var(--text-muted);font-size:0.85rem;margin-top:4px" id="profile-member-since">--</div>
+    </div>
+
+    <hr class="divider">
+
+    <form id="profile-form">
+      <h3 style="margin-bottom:1.2rem;color:var(--accent-light)">Edit Profile</h3>
+      <div class="form-group">
+        <label>Full Name</label>
+        <input type="text" id="edit-name" placeholder="Your full name">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Phone Number</label>
+          <input type="text" id="edit-phone" placeholder="+91 9876543210">
+        </div>
+        <div class="form-group">
+          <label>Location</label>
+          <input type="text" id="edit-location" placeholder="City, State">
+        </div>
+      </div>
+      <div style="display:flex;gap:1rem;justify-content:flex-end">
+        <button type="submit" class="btn btn-primary">💾 Save Changes</button>
+      </div>
+    </form>
+
+    <hr class="divider">
+
+    <div style="text-align:center">
+      <button class="btn btn-danger" onclick="confirmLogout()">🚪 Logout from all devices</button>
+    </div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+  const user = requireAuth();
+  if (!user) throw new Error('Not logged in');
+  populateNavbar();
+
+  // Fix nav links
+  const dl = document.getElementById('dashboard-link');
+  document.getElementById('nav-home').href =
+  dl.href = user.role === 'farmer' ? '/pages/farmer-dashboard.html' : '/pages/marketplace.html';
+
+  async function loadProfile() {
+    try {
+      const { user: u } = await profileAPI.get();
+
+      document.getElementById('profile-avatar').textContent = getInitials(u.name);
+      document.getElementById('profile-name').textContent = u.name;
+      document.getElementById('profile-email').textContent = u.email;
+      document.getElementById('profile-member-since').textContent =
+        'Member since: ' + formatDate(u.createdAt);
+
+      const badge = document.getElementById('profile-role-badge');
+      badge.innerHTML = `<span class="role-badge">${u.role}</span>`;
+
+      // Pre-fill form
+      document.getElementById('edit-name').value = u.name || '';
+      document.getElementById('edit-phone').value = u.phone || '';
+      document.getElementById('edit-location').value = u.location || '';
+    } catch (err) {
+      showAlert('alert-box', 'Failed to load profile: ' + err.message);
+    }
+  }
+
+  document.getElementById('profile-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const data = {
+        name: document.getElementById('edit-name').value,
+        phone: document.getElementById('edit-phone').value,
+        location: document.getElementById('edit-location').value
+      };
+      const result = await profileAPI.update(data);
+      // Update local storage
+      const stored = getUser();
+      saveAuth(getToken(), { ...stored, ...result.user });
+      showAlert('alert-box', '✅ Profile updated successfully!', 'success');
+      loadProfile();
+    } catch (err) {
+      showAlert('alert-box', err.message);
+    }
+  });
+
+  function confirmLogout() {
+    if (confirm('Are you sure you want to logout?')) logout();
+  }
+
+  loadProfile();
+</script>
+</body>
+</html>

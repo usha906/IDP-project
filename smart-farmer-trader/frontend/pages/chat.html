@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Messages – SmartFarm</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+
+<!-- ── Navbar ─────────────────────────────────────────────── -->
+<nav class="navbar">
+  <a href="#" class="navbar-brand" id="nav-home-link">
+    <span class="logo-icon">🌾</span> SmartFarm
+  </a>
+  <ul class="navbar-links">
+    <li><a href="#" id="dashboard-link">📊 Dashboard</a></li>
+    <li><a href="/pages/chat.html" class="active">💬 Messages</a></li>
+    <li><a href="/pages/profile.html">👤 Profile</a></li>
+  </ul>
+  <div class="navbar-user">
+    <span id="nav-user-name"></span>
+    <span id="nav-role-badge" class="role-badge"></span>
+    <button class="btn btn-outline btn-sm" onclick="logout()">Logout</button>
+  </div>
+</nav>
+
+<!-- ── Chat Layout ─────────────────────────────────────────── -->
+<div class="chat-container">
+
+  <!-- ── Sidebar: Contact List ────────────────────────────── -->
+  <div class="glass-card chat-sidebar">
+    <h3 style="font-size:0.95rem;margin-bottom:1rem;color:var(--accent-light)">💬 Conversations</h3>
+    <div id="contacts-list">
+      <p style="color:var(--text-muted);font-size:0.85rem">Loading contacts...</p>
+    </div>
+  </div>
+
+  <!-- ── Main Chat Area ───────────────────────────────────── -->
+  <div class="glass-card chat-messages">
+
+    <!-- Chat Header -->
+    <div id="chat-header" style="padding:1rem 1.5rem;border-bottom:1px solid var(--glass-border)">
+      <div style="display:flex;align-items:center;gap:12px">
+        <div id="chat-avatar" class="contact-avatar" style="display:none">?</div>
+        <div>
+          <div id="chat-with-name" style="font-weight:600;color:var(--accent-light)">Select a contact</div>
+          <div id="chat-with-role" style="font-size:0.78rem;color:var(--text-muted)">Or start from the Marketplace</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Messages Area -->
+    <div class="messages-area" id="messages-area">
+      <div style="text-align:center;color:var(--text-muted);margin-top:3rem;font-size:0.9rem">
+        <div style="font-size:3rem;margin-bottom:12px">💬</div>
+        Select a conversation to start chatting
+      </div>
+    </div>
+
+    <!-- Message Input -->
+    <div class="chat-input-row" id="chat-input-row" style="display:none">
+      <input
+        type="text"
+        id="message-input"
+        placeholder="Type a message..."
+        onkeydown="if(event.key==='Enter') sendMessage()"
+      >
+      <button class="btn btn-primary" onclick="sendMessage()">Send ➤</button>
+    </div>
+
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+  const user = requireAuth();
+  if (!user) throw new Error('Not logged in');
+  populateNavbar();
+
+  // Fix nav links based on role
+  const dashLink = document.getElementById('dashboard-link');
+  const homeLink = document.getElementById('nav-home-link');
+  if (user.role === 'farmer') {
+    dashLink.href = '/pages/farmer-dashboard.html';
+    homeLink.href = '/pages/farmer-dashboard.html';
+  } else {
+    dashLink.href = '/pages/marketplace.html';
+    homeLink.href = '/pages/marketplace.html';
+  }
+
+  let activeContact = null;
+  let pollingInterval = null;
+
+  // ── Load Contacts List ─────────────────────────────────────
+  async function loadContacts() {
+    try {
+      const { contacts } = await chatAPI.getContacts();
+      const list = document.getElementById('contacts-list');
+
+      // Also check if we should auto-open a chat (from Marketplace)
+      const chatWith = sessionStorage.getItem('chatWith');
+      if (chatWith) {
+        const c = JSON.parse(chatWith);
+        sessionStorage.removeItem('chatWith');
+        // Make sure this contact is in the list (add it if not)
+        const exists = contacts.find(co => co._id === c.id);
+        if (!exists) {
+          contacts.unshift({ _id: c.id, name: c.name, role: 'farmer' });
+        }
+        setTimeout(() => openChat({ _id: c.id, name: c.name, role: 'farmer' }), 500);
+      }
+
+      if (!contacts.length) {
+        list.innerHTML = '<p style="color:var(--text-muted);font-size:0.82rem">No conversations yet.<br>Contact a farmer from the Marketplace to start chatting.</p>';
+        return;
+      }
+
+      list.innerHTML = contacts.map(c => `
+        <div class="chat-contact ${activeContact?._id === c._id ? 'active' : ''}"
+             onclick="openChat(${JSON.stringify(c).replace(/"/g, '&quot;')})">
+          <div class="contact-avatar">${getInitials(c.name)}</div>
+          <div>
+            <div class="contact-name">${c.name}</div>
+            <div class="contact-role">${c.role || ''}</div>
+          </div>
+        </div>
+      `).join('');
+
+    } catch (err) {
+      console.error('Load contacts error:', err.message);
+    }
+  }
+
+  // ── Open Chat with a Contact ───────────────────────────────
+  async function openChat(contact) {
+    activeContact = contact;
+
+    // Update header
+    const avatar = document.getElementById('chat-avatar');
+    avatar.style.display = 'flex';
+    avatar.textContent = getInitials(contact.name);
+    document.getElementById('chat-with-name').textContent = contact.name;
+    document.getElementById('chat-with-role').textContent = contact.role || '';
+
+    // Show input
+    document.getElementById('chat-input-row').style.display = 'flex';
+
+    // Refresh contacts to update active state
+    loadContacts();
+
+    // Load messages
+    await loadMessages();
+
+    // Start polling for new messages every 3 seconds
+    if (pollingInterval) clearInterval(pollingInterval);
+    pollingInterval = setInterval(loadMessages, 3000);
+  }
+
+  // ── Load Messages ──────────────────────────────────────────
+  async function loadMessages() {
+    if (!activeContact) return;
+    try {
+      const { messages } = await chatAPI.getConversation(activeContact._id);
+      renderMessages(messages);
+    } catch (err) {
+      console.error('Load messages error:', err.message);
+    }
+  }
+
+  // ── Render Messages ────────────────────────────────────────
+  function renderMessages(messages) {
+    const area = document.getElementById('messages-area');
+    if (!messages.length) {
+      area.innerHTML = `
+        <div style="text-align:center;color:var(--text-muted);margin-top:3rem;font-size:0.88rem">
+          👋 Say hello to ${activeContact.name}!
+        </div>`;
+      return;
+    }
+
+    area.innerHTML = messages.map(msg => {
+      const isSent = msg.sender._id === user.id || msg.sender === user.id;
+      return `
+        <div style="display:flex;flex-direction:column;align-items:${isSent ? 'flex-end' : 'flex-start'}">
+          <div class="message-bubble ${isSent ? 'message-sent' : 'message-received'}">
+            ${msg.content}
+          </div>
+          <div class="message-time">${formatTime(msg.createdAt)}</div>
+        </div>`;
+    }).join('');
+
+    // Scroll to bottom
+    area.scrollTop = area.scrollHeight;
+  }
+
+  // ── Send Message ───────────────────────────────────────────
+  async function sendMessage() {
+    if (!activeContact) return;
+    const input = document.getElementById('message-input');
+    const content = input.value.trim();
+    if (!content) return;
+
+    input.value = '';
+
+    try {
+      await chatAPI.send({
+        receiverId: activeContact._id,
+        content
+      });
+      await loadMessages();
+    } catch (err) {
+      alert('Failed to send message: ' + err.message);
+    }
+  }
+
+  // ── Init ───────────────────────────────────────────────────
+  loadContacts();
+</script>
+</body>
+</html>

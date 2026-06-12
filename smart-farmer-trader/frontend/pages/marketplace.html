@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Marketplace – SmartFarm</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+
+<!-- ── Navbar ─────────────────────────────────────────────── -->
+<nav class="navbar">
+  <a href="/pages/marketplace.html" class="navbar-brand">
+    <span class="logo-icon">🌾</span> SmartFarm
+  </a>
+  <ul class="navbar-links">
+    <li><a href="/pages/marketplace.html" class="active">🏪 Marketplace</a></li>
+    <li><a href="/pages/chat.html">💬 Messages</a></li>
+    <li><a href="/pages/profile.html">👤 Profile</a></li>
+  </ul>
+  <div class="navbar-user">
+    <span id="nav-user-name"></span>
+    <span id="nav-role-badge" class="role-badge">trader</span>
+    <button class="btn btn-outline btn-sm" onclick="logout()">Logout</button>
+  </div>
+</nav>
+
+<div class="page-container">
+
+  <div class="page-header">
+    <h1 class="page-title">🏪 Crop Marketplace</h1>
+    <p class="page-subtitle">Browse verified crops with IoT-based quality scores</p>
+  </div>
+
+  <!-- ── Filter Bar ─────────────────────────────────────────── -->
+  <div class="glass-card filter-bar">
+    <div class="form-group">
+      <label>Category</label>
+      <select id="filter-category">
+        <option value="">All Categories</option>
+        <option>Grains</option>
+        <option>Vegetables</option>
+        <option>Fruits</option>
+        <option>Pulses</option>
+        <option>Spices</option>
+        <option>Other</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Location</label>
+      <input type="text" id="filter-location" placeholder="Search by city...">
+    </div>
+    <div class="form-group">
+      <label>Min Price (₹)</label>
+      <input type="number" id="filter-min-price" placeholder="0" min="0">
+    </div>
+    <div class="form-group">
+      <label>Max Price (₹)</label>
+      <input type="number" id="filter-max-price" placeholder="99999" min="0">
+    </div>
+    <div class="form-group">
+      <label>Sort By</label>
+      <select id="filter-sort">
+        <option value="">Newest First</option>
+        <option value="price_asc">Price: Low to High</option>
+        <option value="price_desc">Price: High to Low</option>
+        <option value="quality">Best Quality First</option>
+      </select>
+    </div>
+    <div style="display:flex;gap:8px;align-items:flex-end">
+      <button class="btn btn-primary" onclick="applyFilters()">🔍 Search</button>
+      <button class="btn btn-outline" onclick="resetFilters()">↺ Reset</button>
+    </div>
+  </div>
+
+  <!-- ── Results Count ──────────────────────────────────────── -->
+  <p id="result-count" style="color:var(--text-muted);font-size:0.85rem;margin-bottom:1rem"></p>
+
+  <!-- ── Crop Grid ──────────────────────────────────────────── -->
+  <div class="crop-grid" id="crop-grid">
+    <p style="color:var(--text-muted)">Loading marketplace...</p>
+  </div>
+
+</div>
+
+<!-- ── Crop Detail Modal ───────────────────────────────────── -->
+<div class="modal-overlay" id="crop-detail-modal">
+  <div class="modal" style="max-width:560px">
+    <div class="modal-header">
+      <h2 class="modal-title" id="detail-title">Crop Details</h2>
+      <button class="modal-close" onclick="closeModal('crop-detail-modal')">✕</button>
+    </div>
+    <div id="detail-content"></div>
+  </div>
+</div>
+
+<!-- ── Contact Farmer Popup ───────────────────────────────── -->
+<div class="modal-overlay" id="contact-modal">
+  <div class="modal" style="max-width:380px;text-align:center">
+    <div class="modal-header">
+      <h2 class="modal-title">📞 Contact Farmer</h2>
+      <button class="modal-close" onclick="closeModal('contact-modal')">✕</button>
+    </div>
+    <div style="padding:1.5rem 0">
+      <div style="font-size:3rem;margin-bottom:12px">👨‍🌾</div>
+      <div style="font-size:1.1rem;font-weight:600;margin-bottom:4px" id="contact-name">--</div>
+      <div style="color:var(--text-muted);font-size:0.85rem;margin-bottom:1.5rem" id="contact-location">--</div>
+      <div style="font-size:1.6rem;font-weight:700;color:var(--accent-green);margin-bottom:8px" id="contact-phone">--</div>
+      <div style="color:var(--text-muted);font-size:0.82rem;margin-bottom:1.5rem">📧 <span id="contact-email">--</span></div>
+      <div style="display:flex;gap:1rem;justify-content:center">
+        <a id="contact-tel-link" href="#" class="btn btn-primary">📱 Call Now</a>
+        <button class="btn btn-outline" id="chat-farmer-btn">💬 Send Message</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+  const user = requireAuth();
+  if (user) populateNavbar();
+
+  let currentFarmerId = null;
+
+  // ── Load Crops ─────────────────────────────────────────────
+  async function loadCrops(queryString = '') {
+    try {
+      const data = await cropAPI.getAll(queryString);
+      const crops = data.crops;
+
+      document.getElementById('result-count').textContent =
+        `Showing ${crops.length} crop${crops.length !== 1 ? 's' : ''}`;
+
+      renderCrops(crops);
+    } catch (err) {
+      document.getElementById('crop-grid').innerHTML =
+        `<p style="color:var(--danger)">Failed to load crops: ${err.message}</p>`;
+    }
+  }
+
+  // ── Render Crop Cards ──────────────────────────────────────
+  function renderCrops(crops) {
+    const grid = document.getElementById('crop-grid');
+    if (!crops.length) {
+      grid.innerHTML = '<p style="color:var(--text-muted)">No crops found matching your filters.</p>';
+      return;
+    }
+
+    grid.innerHTML = crops.map(c => `
+      <div class="glass-card crop-card" onclick="showCropDetail('${c._id}')">
+        <div class="crop-card-header">
+          <div>
+            <div class="crop-name">${c.name}</div>
+            <div class="crop-category">${c.category}</div>
+          </div>
+          <div class="crop-price">${formatCurrency(c.price)} <span>/${c.unit}</span></div>
+        </div>
+
+        ${qualityBadge(c.qualityLabel, c.qualityScore)}
+        ${qualityBar(c.qualityScore, c.qualityLabel)}
+
+        <div class="crop-sensor-row">
+          <span class="sensor-chip">💨 ${c.sensorData.gas}</span>
+          <span class="sensor-chip">🌡️ ${c.sensorData.temperature}°C</span>
+          <span class="sensor-chip">💧 ${c.sensorData.humidity}%</span>
+        </div>
+
+        <div class="crop-meta">
+          <div class="crop-meta-item">📦 ${c.quantity} ${c.unit}</div>
+          <div class="crop-meta-item">📍 ${c.location}</div>
+        </div>
+
+        <div class="crop-card-footer">
+          <span style="font-size:0.8rem;color:var(--text-muted)">By: ${c.farmer?.name || 'Unknown'}</span>
+          <button class="btn btn-primary btn-sm" onclick="event.stopPropagation();showContact('${c._id}')">
+            📞 Contact
+          </button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  // ── Crop Detail Modal ──────────────────────────────────────
+  async function showCropDetail(id) {
+    try {
+      const { crop } = await cropAPI.getById(id);
+      document.getElementById('detail-title').textContent = crop.name;
+
+      document.getElementById('detail-content').innerHTML = `
+        <div style="margin-bottom:1rem">
+          ${qualityBadge(crop.qualityLabel, crop.qualityScore)}
+          ${qualityBar(crop.qualityScore, crop.qualityLabel)}
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1rem">
+          <div class="glass-card" style="padding:1rem;text-align:center">
+            <div style="color:var(--text-muted);font-size:0.78rem">Price</div>
+            <div style="font-size:1.3rem;font-weight:700;color:var(--accent-green)">${formatCurrency(crop.price)}/${crop.unit}</div>
+          </div>
+          <div class="glass-card" style="padding:1rem;text-align:center">
+            <div style="color:var(--text-muted);font-size:0.78rem">Available Stock</div>
+            <div style="font-size:1.3rem;font-weight:700;color:var(--accent-green)">${crop.quantity} ${crop.unit}</div>
+          </div>
+        </div>
+
+        <div style="margin-bottom:1rem">
+          <div style="font-size:0.82rem;color:var(--text-muted);margin-bottom:8px">📡 IoT Sensor Readings</div>
+          <div class="crop-sensor-row">
+            <span class="sensor-chip">💨 Gas: ${crop.sensorData.gas} PPM</span>
+            <span class="sensor-chip">🌡️ Temp: ${crop.sensorData.temperature}°C</span>
+            <span class="sensor-chip">💧 Humidity: ${crop.sensorData.humidity}%</span>
+          </div>
+        </div>
+
+        <div style="font-size:0.88rem;color:var(--text-secondary);margin-bottom:1rem">
+          <strong>📍 Location:</strong> ${crop.location}<br>
+          <strong>🗂 Category:</strong> ${crop.category}<br>
+          <strong>📅 Listed:</strong> ${formatDate(crop.createdAt)}<br>
+          ${crop.description ? `<strong>📝 Note:</strong> ${crop.description}` : ''}
+        </div>
+
+        <div style="display:flex;gap:1rem;justify-content:flex-end">
+          <button class="btn btn-outline" onclick="showContact('${crop._id}')">📞 Contact Farmer</button>
+          <button class="btn btn-primary" onclick="startChat('${crop.farmer._id}', '${crop.farmer.name}')">💬 Chat</button>
+        </div>
+      `;
+
+      document.getElementById('crop-detail-modal').classList.add('active');
+    } catch (err) {
+      alert('Failed to load crop details');
+    }
+  }
+
+  // ── Contact Farmer Popup ───────────────────────────────────
+  async function showContact(cropId) {
+    try {
+      const { crop } = await cropAPI.getById(cropId);
+      const farmer = crop.farmer;
+
+      currentFarmerId = farmer._id;
+
+      document.getElementById('contact-name').textContent = farmer.name;
+      document.getElementById('contact-location').textContent = farmer.location || 'Location not provided';
+      document.getElementById('contact-phone').textContent = farmer.phone || 'Not provided';
+      document.getElementById('contact-email').textContent = farmer.email;
+
+      const telLink = document.getElementById('contact-tel-link');
+      if (farmer.phone) {
+        telLink.href = `tel:${farmer.phone}`;
+      } else {
+        telLink.href = '#';
+        telLink.style.opacity = '0.5';
+      }
+
+      document.getElementById('chat-farmer-btn').onclick = () => {
+        startChat(farmer._id, farmer.name);
+      };
+
+      document.getElementById('contact-modal').classList.add('active');
+    } catch (err) {
+      alert('Failed to load farmer contact info');
+    }
+  }
+
+  // ── Go to Chat ─────────────────────────────────────────────
+  function startChat(farmerId, farmerName) {
+    sessionStorage.setItem('chatWith', JSON.stringify({ id: farmerId, name: farmerName }));
+    window.location.href = '/pages/chat.html';
+  }
+
+  // ── Filters ───────────────────────────────────────────────
+  function applyFilters() {
+    const params = new URLSearchParams();
+    const category = document.getElementById('filter-category').value;
+    const location = document.getElementById('filter-location').value;
+    const minPrice = document.getElementById('filter-min-price').value;
+    const maxPrice = document.getElementById('filter-max-price').value;
+    const sort = document.getElementById('filter-sort').value;
+
+    if (category) params.set('category', category);
+    if (location) params.set('location', location);
+    if (minPrice) params.set('minPrice', minPrice);
+    if (maxPrice) params.set('maxPrice', maxPrice);
+    if (sort) params.set('sortBy', sort);
+
+    loadCrops(params.toString());
+  }
+
+  function resetFilters() {
+    document.getElementById('filter-category').value = '';
+    document.getElementById('filter-location').value = '';
+    document.getElementById('filter-min-price').value = '';
+    document.getElementById('filter-max-price').value = '';
+    document.getElementById('filter-sort').value = '';
+    loadCrops();
+  }
+
+  function closeModal(id) {
+    document.getElementById(id).classList.remove('active');
+  }
+
+  // ── Init ───────────────────────────────────────────────────
+  loadCrops();
+</script>
+</body>
+</html>

@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Farmer Dashboard – SmartFarm</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <!-- Chart.js for category chart -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- ── Navbar ─────────────────────────────────────────────── -->
+<nav class="navbar">
+  <a href="/pages/farmer-dashboard.html" class="navbar-brand">
+    <span class="logo-icon">🌾</span> SmartFarm
+  </a>
+  <ul class="navbar-links">
+    <li><a href="/pages/farmer-dashboard.html" class="active">Dashboard</a></li>
+    <li><a href="/pages/chat.html">💬 Messages</a></li>
+    <li><a href="/pages/profile.html">👤 Profile</a></li>
+  </ul>
+  <div class="navbar-user">
+    <span id="nav-user-name"></span>
+    <span id="nav-role-badge" class="role-badge">farmer</span>
+    <button class="btn btn-outline btn-sm" onclick="logout()">Logout</button>
+  </div>
+</nav>
+
+<div class="page-container">
+
+  <!-- ── Page Header ──────────────────────────────────────── -->
+  <div class="page-header">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem">
+      <div>
+        <h1 class="page-title">My Dashboard</h1>
+        <p class="page-subtitle">Manage your crop listings and view IoT sensor data</p>
+      </div>
+      <button class="btn btn-primary btn-lg" onclick="openAddCropModal()">
+        ➕ Add New Crop
+      </button>
+    </div>
+  </div>
+
+  <!-- ── Arduino Status Panel ──────────────────────────────── -->
+  <div class="glass-card sensor-panel" id="sensor-panel">
+    <div class="sensor-dot" id="arduino-dot" style="background:var(--text-muted)"></div>
+    <strong style="color:var(--accent-green);margin-right:8px">Arduino:</strong>
+    <span id="arduino-status" style="font-size:0.88rem;color:var(--text-muted)">Checking...</span>
+    <div style="margin-left:auto;display:flex;align-items:center;gap:10px">
+      <button class="btn btn-outline btn-sm" onclick="testSensors()" id="test-btn">🔬 Test Sensors</button>
+    </div>
+  </div>
+  <!-- Sensor test result (shown after test or after crop upload) -->
+  <div id="sensor-result-box" class="glass-card" style="display:none;padding:1rem 1.5rem;margin-bottom:1rem">
+    <div style="font-size:0.82rem;color:var(--text-muted);margin-bottom:8px">📡 Last Sensor Reading</div>
+    <div style="display:flex;gap:1.5rem;flex-wrap:wrap">
+      <div class="sensor-item"><span class="sensor-icon">🌡️</span><div><div class="sensor-value" id="s-temp">--</div><div class="sensor-label">Temp °C</div></div></div>
+      <div class="sensor-item"><span class="sensor-icon">💧</span><div><div class="sensor-value" id="s-hum">--</div><div class="sensor-label">Humidity %</div></div></div>
+      <div class="sensor-item"><span class="sensor-icon">💨</span><div><div class="sensor-value" id="s-gas">--</div><div class="sensor-label">Gas (0–1023)</div></div></div>
+      <div class="sensor-item"><span class="sensor-icon">⭐</span><div><div class="sensor-value" id="s-quality">--</div><div class="sensor-label">Quality %</div></div></div>
+      <div id="s-label"></div>
+    </div>
+  </div>
+
+  <!-- ── Stats Grid ─────────────────────────────────────────── -->
+  <div class="stats-grid" id="stats-grid">
+    <div class="glass-card stat-card">
+      <div class="stat-icon">🌾</div>
+      <div class="stat-value" id="stat-crops">0</div>
+      <div class="stat-label">Total Crops Listed</div>
+    </div>
+    <div class="glass-card stat-card">
+      <div class="stat-icon">💰</div>
+      <div class="stat-value" id="stat-revenue">₹0</div>
+      <div class="stat-label">Estimated Revenue</div>
+    </div>
+    <div class="glass-card stat-card">
+      <div class="stat-icon">📦</div>
+      <div class="stat-value" id="stat-top-crop">--</div>
+      <div class="stat-label">Highest Stock Crop</div>
+    </div>
+    <div class="glass-card stat-card">
+      <div class="stat-icon">📊</div>
+      <div class="stat-value" id="stat-categories">0</div>
+      <div class="stat-label">Categories</div>
+    </div>
+  </div>
+
+  <!-- ── Charts + Crop List ─────────────────────────────────── -->
+  <div style="display:grid;grid-template-columns:300px 1fr;gap:1.5rem;margin-bottom:2rem" class="dashboard-grid">
+    <div class="glass-card" style="padding:1.5rem">
+      <h3 style="margin-bottom:1rem;font-size:1rem;color:var(--accent-light)">📊 Crops by Category</h3>
+      <canvas id="categoryChart" height="200"></canvas>
+      <p id="no-chart-msg" style="text-align:center;color:var(--text-muted);font-size:0.85rem;margin-top:1rem">Add crops to see chart</p>
+    </div>
+    <div>
+      <h2 style="margin-bottom:1rem;font-size:1.1rem;color:var(--accent-light)">My Crop Listings</h2>
+      <div class="crop-grid" id="crop-list">
+        <p style="color:var(--text-muted)">Loading your crops...</p>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Add Crop Modal ──────────────────────────────────────── -->
+<div class="modal-overlay" id="add-crop-modal">
+  <div class="modal" style="max-width:600px">
+    <div class="modal-header">
+      <h2 class="modal-title">🌱 Add New Crop Listing</h2>
+      <button class="modal-close" onclick="closeModal('add-crop-modal')">✕</button>
+    </div>
+
+    <div class="glass-card" id="modal-sensor" style="margin-bottom:1rem;font-size:0.85rem;padding:0.8rem 1.2rem;display:flex;align-items:center;gap:12px">
+      <span style="font-size:1.2rem">📡</span>
+      <span style="color:var(--text-muted)">When you click <strong style="color:var(--accent-green)">List Crop</strong>, the server will send a READ command to your Arduino. Place the sensors on the crop first.</span>
+    </div>
+
+    <!-- Sensor result shown AFTER successful upload -->
+    <div id="sensor-result" style="display:none;margin-bottom:1rem;padding:1rem 1.2rem;border-radius:12px;background:rgba(76,223,122,0.07);border:1px solid rgba(76,223,122,0.2)">
+      <div style="font-size:0.8rem;color:var(--accent-green);font-weight:600;margin-bottom:8px">✅ Sensor readings captured at upload time:</div>
+      <div style="display:flex;gap:1.5rem;flex-wrap:wrap">
+        <span class="sensor-chip">💨 Gas: <strong id="r-gas">--</strong></span>
+        <span class="sensor-chip">🌡️ Temp: <strong id="r-temp">--</strong>°C</span>
+        <span class="sensor-chip">💧 Humidity: <strong id="r-hum">--</strong>%</span>
+        <span id="r-badge"></span>
+      </div>
+    </div>
+
+    <div id="modal-alert"></div>
+
+    <form id="add-crop-form">
+      <div class="form-row">
+        <div class="form-group">
+          <label>Crop Name *</label>
+          <input type="text" id="crop-name" placeholder="e.g. Basmati Rice" required>
+        </div>
+        <div class="form-group">
+          <label>Category *</label>
+          <select id="crop-category" required>
+            <option value="">Select Category</option>
+            <option>Grains</option>
+            <option>Vegetables</option>
+            <option>Fruits</option>
+            <option>Pulses</option>
+            <option>Spices</option>
+            <option>Other</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Price per unit (₹) *</label>
+          <input type="number" id="crop-price" placeholder="e.g. 3500" min="0" required>
+        </div>
+        <div class="form-group">
+          <label>Quantity *</label>
+          <input type="number" id="crop-quantity" placeholder="e.g. 500" min="0" required>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Unit</label>
+          <select id="crop-unit">
+            <option value="kg">kg</option>
+            <option value="quintal">quintal</option>
+            <option value="ton">ton</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Location *</label>
+          <input type="text" id="crop-location" placeholder="e.g. Nashik, Maharashtra" required>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Description</label>
+        <textarea id="crop-description" rows="3" placeholder="Describe your crop quality, harvest date, etc."></textarea>
+      </div>
+
+      <div style="display:flex;gap:1rem;justify-content:flex-end;margin-top:1rem">
+        <button type="button" class="btn btn-outline" onclick="closeModal('add-crop-modal')">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="submit-crop-btn">🌾 List Crop</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+  // Auth check — only farmers allowed
+  const user = requireRole('farmer');
+  if (user) populateNavbar();
+
+  let categoryChart = null;
+
+  // ── Load dashboard data ────────────────────────────────────
+  async function loadDashboard() {
+    try {
+      const data = await cropAPI.getMyCrops();
+      const { crops, stats } = data;
+
+      // Update stats cards
+      document.getElementById('stat-crops').textContent = stats.totalCrops;
+      document.getElementById('stat-revenue').textContent = formatCurrency(stats.totalRevenue);
+      document.getElementById('stat-top-crop').textContent = stats.highestStock;
+      document.getElementById('stat-categories').textContent = Object.keys(stats.categoryCount).length;
+
+      // Render crop cards
+      renderCrops(crops);
+
+      // Render chart
+      renderCategoryChart(stats.categoryCount);
+
+    } catch (err) {
+      console.error('Dashboard error:', err.message);
+    }
+  }
+
+  // ── Render Crop Cards ──────────────────────────────────────
+  function renderCrops(crops) {
+    const container = document.getElementById('crop-list');
+    if (!crops.length) {
+      container.innerHTML = '<p style="color:var(--text-muted)">No crops listed yet. Click "Add New Crop" to start!</p>';
+      return;
+    }
+
+    container.innerHTML = crops.map(c => `
+      <div class="glass-card crop-card">
+        <div class="crop-card-header">
+          <div>
+            <div class="crop-name">${c.name}</div>
+            <div class="crop-category">${c.category}</div>
+          </div>
+          <div class="crop-price">${formatCurrency(c.price)} <span>/${c.unit}</span></div>
+        </div>
+
+        ${qualityBadge(c.qualityLabel, c.qualityScore)}
+        ${qualityBar(c.qualityScore, c.qualityLabel)}
+
+        <div class="crop-sensor-row">
+          <span class="sensor-chip">💨 Gas: ${c.sensorData.gas}</span>
+          <span class="sensor-chip">🌡️ ${c.sensorData.temperature}°C</span>
+          <span class="sensor-chip">💧 ${c.sensorData.humidity}%</span>
+        </div>
+
+        <div class="crop-meta">
+          <div class="crop-meta-item">📦 ${c.quantity} ${c.unit}</div>
+          <div class="crop-meta-item">📍 ${c.location}</div>
+          <div class="crop-meta-item">📅 ${formatDate(c.createdAt)}</div>
+        </div>
+
+        <div class="crop-card-footer">
+          <span style="font-size:0.78rem;color:var(--text-muted)">${c.description || 'No description'}</span>
+          <button class="btn btn-danger btn-sm" onclick="deleteCrop('${c._id}')">🗑 Remove</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  // ── Category Chart ─────────────────────────────────────────
+  function renderCategoryChart(categoryCount) {
+    const labels = Object.keys(categoryCount);
+    const values = Object.values(categoryCount);
+
+    if (!labels.length) {
+      document.getElementById('no-chart-msg').style.display = 'block';
+      return;
+    }
+    document.getElementById('no-chart-msg').style.display = 'none';
+
+    if (categoryChart) categoryChart.destroy();
+
+    const ctx = document.getElementById('categoryChart').getContext('2d');
+    categoryChart = new Chart(ctx, {
+      type: 'doughnut',
+      data: {
+        labels,
+        datasets: [{
+          data: values,
+          backgroundColor: [
+            '#4cdf7a','#2db85c','#1a7a3c','#ffc857','#ff5e5e','#5eb8ff'
+          ],
+          borderColor: 'rgba(0,0,0,0.3)',
+          borderWidth: 1
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: { color: '#8abf98', font: { size: 11 }, padding: 10 }
+          }
+        }
+      }
+    });
+  }
+
+  // ── Sensor Panel Update ────────────────────────────────────
+  // ── Check if Arduino is connected (status only, no reading) ──
+  async function checkArduinoStatus() {
+    try {
+      const data = await apiRequest('/sensor/status');
+      const dot  = document.getElementById('arduino-dot');
+      const lbl  = document.getElementById('arduino-status');
+      const btn  = document.getElementById('test-btn');
+      if (data.connected) {
+        dot.style.background = 'var(--accent-green)';
+        lbl.innerHTML = '<span style="color:var(--accent-green)">✅ Connected — sensors ready. Place sensors on crop before uploading.</span>';
+        btn.disabled = false;
+      } else {
+        dot.style.background = 'var(--danger)';
+        lbl.innerHTML = '<span style="color:var(--danger)">⚠️ Not connected — plug in Arduino on ' + (window._comPort || 'COM3') + ' and restart server.</span>';
+        btn.disabled = true;
+      }
+    } catch (e) {
+      console.warn('Could not check Arduino status');
+    }
+  }
+
+  // ── Manual sensor test (before upload) ─────────────────────
+  async function testSensors() {
+    const btn = document.getElementById('test-btn');
+    btn.disabled = true;
+    btn.textContent = '⏳ Reading...';
+    try {
+      const data = await apiRequest('/sensor/test', 'POST');
+      displaySensorResult(data);
+      showAlert('modal-alert', '✅ Sensor test successful! Values shown below.', 'success');
+    } catch (err) {
+      showAlert('modal-alert', '❌ ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🔬 Test Sensors';
+    }
+  }
+
+  // ── Display sensor reading in result box ────────────────────
+  function displaySensorResult(data) {
+    document.getElementById('sensor-result-box').style.display = 'block';
+    document.getElementById('s-temp').textContent     = data.temperature + '°C';
+    document.getElementById('s-hum').textContent      = data.humidity + '%';
+    document.getElementById('s-gas').textContent      = data.gas;
+    document.getElementById('s-quality').textContent  = data.qualityScore + '%';
+    document.getElementById('s-label').innerHTML      = qualityBadge(data.qualityLabel, data.qualityScore);
+  }
+
+  // Kept for compatibility — no longer polls live sensor values
+  async function loadSensorData() {
+    await checkArduinoStatus();
+  }
+
+  // ── Delete Crop ────────────────────────────────────────────
+  async function deleteCrop(id) {
+    if (!confirm('Remove this crop listing?')) return;
+    try {
+      await cropAPI.delete(id);
+      loadDashboard();
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  // ── Modal Helpers ──────────────────────────────────────────
+  function openAddCropModal() {
+    document.getElementById('add-crop-modal').classList.add('active');
+  }
+
+  function closeModal(id) {
+    document.getElementById(id).classList.remove('active');
+  }
+
+  // ── Add Crop Form Submit ───────────────────────────────────
+  document.getElementById('add-crop-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('submit-crop-btn');
+
+    // Hide any previous sensor result
+    document.getElementById('sensor-result').style.display = 'none';
+
+    // Show loading state - waiting for Arduino
+    btn.disabled = true;
+    btn.textContent = '📡 Reading Arduino sensors...';
+    showAlert('modal-alert', '⏳ Sending READ command to Arduino — please wait up to 8 seconds...', 'success');
+
+    const payload = {
+      name:        document.getElementById('crop-name').value,
+      category:    document.getElementById('crop-category').value,
+      price:       Number(document.getElementById('crop-price').value),
+      quantity:    Number(document.getElementById('crop-quantity').value),
+      unit:        document.getElementById('crop-unit').value,
+      location:    document.getElementById('crop-location').value,
+      description: document.getElementById('crop-description').value
+    };
+
+    try {
+      const result = await cropAPI.add(payload);
+
+      // Show the actual sensor values that were recorded
+      if (result.sensorData) {
+        const sd = result.sensorData;
+        document.getElementById('r-gas').textContent  = sd.gas;
+        document.getElementById('r-temp').textContent = sd.temperature;
+        document.getElementById('r-hum').textContent  = sd.humidity;
+        document.getElementById('r-badge').innerHTML  = qualityBadge(sd.qualityLabel, sd.qualityScore);
+        document.getElementById('sensor-result').style.display = 'block';
+      }
+
+      showAlert('modal-alert', '✅ Crop listed! Real sensor values attached.', 'success');
+      e.target.reset();
+
+      // Keep modal open briefly so farmer can see the sensor values
+      setTimeout(() => {
+        closeModal('add-crop-modal');
+        document.getElementById('sensor-result').style.display = 'none';
+        loadDashboard();
+      }, 3000);
+
+    } catch (err) {
+      // Arduino error - show clear message
+      const msg = err.message.includes('Arduino')
+        ? '❌ ' + err.message
+        : '❌ ' + err.message;
+      showAlert('modal-alert', msg);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🌾 List Crop';
+    }
+  });
+
+  // ── Init ───────────────────────────────────────────────────
+  loadDashboard();
+</script>
+</body>
+</html>

@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Farmer Trader - Login</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+
+<div class="auth-container">
+  <div class="glass-card auth-card">
+
+    <!-- Logo -->
+    <div class="auth-logo">
+      <div style="font-size:3rem; margin-bottom:8px;">🌾</div>
+      <div class="logo-text">SmartFarm</div>
+      <div class="logo-sub">Farmer–Trader Platform with IoT Quality Detection</div>
+    </div>
+
+    <!-- Login / Register Tabs -->
+    <div class="auth-tabs">
+      <button class="auth-tab active" onclick="switchTab('login')">Login</button>
+      <button class="auth-tab" onclick="switchTab('register')">Register</button>
+    </div>
+
+    <div id="alert-box"></div>
+
+    <!-- ── LOGIN FORM ──────────────────────────────────── -->
+    <form id="login-form">
+      <div class="form-group">
+        <label>Email Address</label>
+        <input type="email" id="login-email" placeholder="you@example.com" required>
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" id="login-password" placeholder="Your password" required>
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%">
+        🔓 Login
+      </button>
+      <p style="text-align:center;margin-top:1rem;font-size:0.82rem;color:var(--text-muted)">
+        No account? <a href="#" onclick="switchTab('register')" style="color:var(--accent-green)">Register here</a>
+      </p>
+    </form>
+
+    <!-- ── REGISTER FORM ──────────────────────────────── -->
+    <form id="register-form" class="hidden">
+      <div class="form-row">
+        <div class="form-group">
+          <label>Full Name *</label>
+          <input type="text" id="reg-name" placeholder="Your name" required>
+        </div>
+        <div class="form-group">
+          <label>I am a *</label>
+          <select id="reg-role" required>
+            <option value="">Select Role</option>
+            <option value="farmer">🌾 Farmer</option>
+            <option value="trader">🤝 Trader</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Email Address *</label>
+        <input type="email" id="reg-email" placeholder="you@example.com" required>
+      </div>
+      <div class="form-group">
+        <label>Password *</label>
+        <input type="password" id="reg-password" placeholder="Min 6 characters" required>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Phone Number</label>
+          <input type="text" id="reg-phone" placeholder="+91 9876543210">
+        </div>
+        <div class="form-group">
+          <label>Location</label>
+          <input type="text" id="reg-location" placeholder="City, State">
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%">
+        ✅ Create Account
+      </button>
+    </form>
+
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+  // If already logged in, redirect
+  if (getToken() && getUser()) {
+    const user = getUser();
+    window.location.href = user.role === 'farmer' ? '/pages/farmer-dashboard.html' : '/pages/marketplace.html';
+  }
+
+  function switchTab(tab) {
+    document.getElementById('login-form').classList.toggle('hidden', tab !== 'login');
+    document.getElementById('register-form').classList.toggle('hidden', tab !== 'register');
+    document.querySelectorAll('.auth-tab').forEach((t, i) => {
+      t.classList.toggle('active', (i === 0 && tab === 'login') || (i === 1 && tab === 'register'));
+    });
+    document.getElementById('alert-box').innerHTML = '';
+  }
+
+  // Handle Login
+  document.getElementById('login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = document.getElementById('login-email').value;
+    const password = document.getElementById('login-password').value;
+
+    try {
+      const data = await authAPI.login({ email, password });
+      saveAuth(data.token, data.user);
+
+      showAlert('alert-box', '✅ Login successful! Redirecting...', 'success');
+
+      setTimeout(() => {
+        window.location.href = data.user.role === 'farmer'
+          ? '/pages/farmer-dashboard.html'
+          : '/pages/marketplace.html';
+      }, 1000);
+    } catch (err) {
+      showAlert('alert-box', err.message);
+    }
+  });
+
+  // Handle Register
+  document.getElementById('register-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const payload = {
+      name: document.getElementById('reg-name').value,
+      email: document.getElementById('reg-email').value,
+      password: document.getElementById('reg-password').value,
+      role: document.getElementById('reg-role').value,
+      phone: document.getElementById('reg-phone').value,
+      location: document.getElementById('reg-location').value
+    };
+
+    if (!payload.role) {
+      return showAlert('alert-box', 'Please select your role (Farmer or Trader)');
+    }
+
+    try {
+      const data = await authAPI.register(payload);
+      saveAuth(data.token, data.user);
+
+      showAlert('alert-box', '🎉 Account created! Redirecting...', 'success');
+
+      setTimeout(() => {
+        window.location.href = payload.role === 'farmer'
+          ? '/pages/farmer-dashboard.html'
+          : '/pages/marketplace.html';
+      }, 1000);
+    } catch (err) {
+      showAlert('alert-box', err.message);
+    }
+  });
+</script>
+</body>
+</html>
